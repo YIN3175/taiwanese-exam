@@ -11,6 +11,36 @@
 <div id=weights></div><label>發言取最高幾次 <input id=topN type=number min=1 placeholder="全部"></label>
 <p><small>發言取最高 N 次平均，臺羅等平時小考另算平均，兩項可分別設定占比。未評與缺考留白。已評不足 N 次時，最高平均與相關總分留白。</small></p><button onclick="saveW()">儲存設定</button></details>
 <nav><button class=primary onclick="excel()">匯出 Excel</button><button onclick="backup()">備份全部班級</button><label><input type=checkbox id=privacy style="min-height:0"> 隱藏姓名與分數</label></nav>
+<div id="timer" hidden><section style="position:sticky;top:0"><strong>口試</strong><output id="clock" style="font:bold 36px monospace" role="timer">01:00</output>
+<button id="startTimer" class="primary" onclick="toggleTimer()">開始</button>
+<button onclick="resetTimer()">重設 60 秒</button>
+<label><input type="checkbox" id="mute" style="min-height:0">靜音</label>
+<small>換人請按重設，時間到仍可評分。</small></section></div>
+<style>#timer:not([hidden]){display:block;position:sticky;top:0;z-index:2}#timer section{box-shadow:0 4px 10px #153f3620;padding:8px}</style>
+<script>
+let left=60000,deadline=0,tickId,audioCtx
+function paintClock(){
+let n=Math.ceil(left/1000),o=document.getElementById('clock')
+o.textContent=n===60?'01:00':'00:'+String(n).padStart(2,'0')
+o.style.color=n<=10?'#af2319':'#106658'
+document.getElementById('startTimer').textContent=deadline?'暫停':!left?'再開始':left<60000?'繼續':'開始'
+}
+function resetTimer(){clearInterval(tickId);deadline=0;left=60000;paintClock()}
+function tick(){
+if(!deadline)return
+left=Math.max(0,Math.min(60000,deadline-Date.now()))
+if(!left){deadline=0;clearInterval(tickId)
+try{if(audioCtx&&!document.getElementById('mute').checked){
+let s=audioCtx.createOscillator(),g=audioCtx.createGain();g.gain.value=.1;s.frequency.value=740;s.connect(g);g.connect(audioCtx.destination);s.start();s.stop(audioCtx.currentTime+.6)}}catch{}}
+paintClock()
+}
+function toggleTimer(){
+if(deadline){tick();clearInterval(tickId);deadline=0;paintClock();return}
+try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume()}catch{}
+deadline=Date.now()+(left||60000);tickId=setInterval(tick,150);tick()
+}
+document.addEventListener('visibilitychange',tick)
+</script>
 <div id=work></div><div id=cards></div>
 </main>
 <details><summary>備份與移轉裝置</summary><p>請在離開教室前備份到私人雲端硬碟。另一台裝置可匯入備份，會新增副本，不會合併。請以最新副本繼續評分。清除瀏覽資料可能遺失紀錄。</p><label class=upload>匯入 JSON 備份<input hidden type=file accept=".json" id=restore></label></details>
@@ -25,7 +55,7 @@ function save(){try{if(localStorage.getItem(key)!==raw)throw Error();let v=JSON.
 types.forEach((x,i)=>{kind.add(new Option(x,i));weights.insertAdjacentHTML('beforeend','<label>'+x+' <input type=number min=0 max=100 id=w'+i+'> %</label>')})
 function init(i=db.length-1){classes.replaceChildren(...db.map((x,j)=>new Option(x.name,j)));classes.selectedIndex=i;c=db[i];welcome.hidden=!!c;document.querySelector('main').hidden=!c;if(!c)return;c.w.forEach((x,j)=>$('w'+j).value=x);topN.value=c.n||'';lessons()}
 classes.onchange=()=>init(classes.selectedIndex)
-function lessons(i=c.tests.length-1){lesson.replaceChildren(...c.tests.map((x,j)=>new Option((j+1)+' · '+x.day+' '+x.title+' ｜'+types[x.k],j)));lesson.selectedIndex=i;t=c.tests[i];edit.disabled=!t;render()}
+function lessons(i=c.tests.length-1){lesson.replaceChildren(...c.tests.map((x,j)=>new Option((j+1)+' · '+x.day+' '+x.title+' ｜'+types[x.k],j)));lesson.selectedIndex=i;if(t!==c.tests[i])resetTimer();t=c.tests[i];$("timer").hidden=t?.k!==2;edit.disabled=!t;render()}
 lesson.onchange=()=>lessons(lesson.selectedIndex)
 cf.onsubmit=e=>{e.preventDefault();let people=names.value.trim().split(/\n/).filter(x=>x.trim()).map(x=>{let [a,...b]=x.trim().split(/\s+/);return [a,b.join(' ')]});if(!people.length||!cn.value.trim()||new Set(people.map(p=>p[0].replace(/^0+(?=\d)/,''))).size!==people.length)return alert('請檢查班名及重複座號');db.push({name:cn.value.trim(),people,tests:[],w:['','','',''],n:0});save();init();cf.reset();newClass.close()}
 function defaults(x){let k=+kind.value,p=x||c.tests.slice().reverse().find(q=>q.k===k);options.hidden=k%2===1;base.value=p?.b??(k===0?80:100);steps.value=p?.s.join(',')||(k===0?'1,2,-1':'-1,-2,-5,1');titleText.value=x?.title||types[k]}
