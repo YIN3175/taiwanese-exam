@@ -1,0 +1,70 @@
+<!doctype html><html lang="zh-Hant"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>台語課｜成績簿</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1160px;padding:20px;background:#f4f6f2;color:#183d3a;font:16px/1.6 system-ui}header,section,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}h1,h2,p{margin:6px 0}h1{font-size:27px}h2{font-size:19px}small,summary,a{color:#516866}button,select,input,textarea,.upload{font:inherit;padding:9px;border-radius:10px;border:1px solid #ccdcd6;background:white;color:inherit;max-width:100%;min-height:46px}button,.upload,summary{cursor:pointer;font-weight:600}button:hover{border-color:#138574}.primary{background:#106658;color:white;border-color:#106658}section,article,details{background:white;border:1px solid #dae3da;border-radius:16px;padding:16px;margin:14px 0}article{margin:0}#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}b{font-size:27px;margin-left:auto}.plus{background:#dcf3e8;color:#105a49}.minus{background:#fff0df;color:#9e4213}.plus,.minus{flex:1;font-size:20px;min-width:60px}input[type=number]{width:85px}textarea{display:block;width:100%;margin:10px 0}#status{background:#fff0cf;padding:6px 12px;border-radius:10px;font-size:14px}dialog{width:min(470px,94vw);border:none;border-radius:20px;color:inherit}dialog::backdrop{background:#123b3980}nav{margin:16px 0}button:disabled{opacity:.5}label{display:inline-block;margin:4px}#lesson{flex:1;min-width:180px}
+</style>
+<header><h1>台語課｜成績簿</h1><span id=status>僅存此瀏覽器 · 尚未雲端同步</span></header>
+<nav><select id=classes aria-label="班級"></select><button onclick="newClass.showModal()">＋ 新班級</button><a href="./" target=_blank rel=noopener>開啟圖卡抽籤 ↗</a></nav>
+<div id=welcome><h2>先建立第一個班級</h2>輸入學期、班級與座號，再為每堂課新增一筆評量。</div>
+<main hidden>
+<section><select id=lesson aria-label="評量"></select><button class=primary onclick="openTest()">＋ 新增一堂課或考試</button><button id=edit onclick="openTest(true)">編輯本次</button></section>
+<details><summary>學期配分與 Excel 設定</summary><p>留白可只匯出原始分數。填寫占比時合計須為 100%。</p>
+<div id=weights></div><label>發言取最高幾次 <input id=topN type=number min=1 placeholder="全部"></label>
+<p><small>發言取最高 N 次平均，臺羅等平時小考另算平均，兩項可分別設定占比。未評與缺考留白。已評不足 N 次時，最高平均與相關總分留白。</small></p><button onclick="saveW()">儲存設定</button></details>
+<nav><button class=primary onclick="excel()">匯出 Excel</button><button onclick="backup()">備份全部班級</button><label><input type=checkbox id=privacy style="min-height:0"> 隱藏姓名與分數</label></nav>
+<div id=work></div><div id=cards></div>
+</main>
+<details><summary>備份與移轉裝置</summary><p>請在離開教室前備份到私人雲端硬碟。另一台裝置可匯入備份，會新增副本，不會合併。請以最新副本繼續評分。清除瀏覽資料可能遺失紀錄。</p><label class=upload>匯入 JSON 備份<input hidden type=file accept=".json" id=restore></label></details>
+<dialog id=newClass><form id=cf><h2>新增班級</h2><input id=cn required placeholder="115-2 五年甲班"><textarea id=names rows=8 required placeholder="每行一位，可只填座號。可貼上 Excel 兩欄。&#10;01 王小明&#10;02&#10;03"></textarea><button class=primary>建立班級</button> <button type=button onclick="newClass.close()">取消</button></form></dialog>
+<dialog id=test><form id=tf><h2 id=heading></h2><label>類別 <select id=kind></select></label><label>日期 <input type=date id=day required></label><label>名稱 <input id=titleText required></label><div id=options><label>起始分 <input id=base type=number min=0 max=100 required></label><label>加減分按鍵（逗號分隔）<input id=steps></label><p>本班下次同類評量會沿用設定。修改起始分會重算本次已評分數。</p></div><button class=primary>儲存</button> <button type=button onclick="test.close()">取消</button></form></dialog>
+<script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz" crossorigin="anonymous"></script>
+<script>
+const classes=document.getElementById("classes"), names=document.getElementById("names"), options=document.getElementById("options"), steps=document.getElementById("steps"), test=document.getElementById("test")
+const $=id=>document.getElementById(id),types=['課堂發言','平時小考','口試','筆試'],key='twGradeV1',today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10)
+let raw=localStorage.getItem(key),db=JSON.parse(raw||'[]'),c,t,editing
+function save(){try{if(localStorage.getItem(key)!==raw)throw Error();let v=JSON.stringify(db);localStorage.setItem(key,v);raw=v;$('status').textContent='已存本機 '+new Date().toLocaleTimeString()+' · 未同步'}catch{alert('儲存失敗，可能有其他分頁正在編輯或空間已滿。請立即備份。')}}
+types.forEach((x,i)=>{kind.add(new Option(x,i));weights.insertAdjacentHTML('beforeend','<label>'+x+' <input type=number min=0 max=100 id=w'+i+'> %</label>')})
+function init(i=db.length-1){classes.replaceChildren(...db.map((x,j)=>new Option(x.name,j)));classes.selectedIndex=i;c=db[i];welcome.hidden=!!c;document.querySelector('main').hidden=!c;if(!c)return;c.w.forEach((x,j)=>$('w'+j).value=x);topN.value=c.n||'';lessons()}
+classes.onchange=()=>init(classes.selectedIndex)
+function lessons(i=c.tests.length-1){lesson.replaceChildren(...c.tests.map((x,j)=>new Option((j+1)+' · '+x.day+' '+x.title+' ｜'+types[x.k],j)));lesson.selectedIndex=i;t=c.tests[i];edit.disabled=!t;render()}
+lesson.onchange=()=>lessons(lesson.selectedIndex)
+cf.onsubmit=e=>{e.preventDefault();let people=names.value.trim().split(/\n/).filter(x=>x.trim()).map(x=>{let [a,...b]=x.trim().split(/\s+/);return [a,b.join(' ')]});if(!people.length||!cn.value.trim()||new Set(people.map(p=>p[0].replace(/^0+(?=\d)/,''))).size!==people.length)return alert('請檢查班名及重複座號');db.push({name:cn.value.trim(),people,tests:[],w:['','','',''],n:0});save();init();cf.reset();newClass.close()}
+function defaults(x){let k=+kind.value,p=x||c.tests.slice().reverse().find(q=>q.k===k);options.hidden=k%2===1;base.value=p?.b??(k===0?80:100);steps.value=p?.s.join(',')||(k===0?'1,2,-1':'-1,-2,-5,1');titleText.value=x?.title||types[k]}
+kind.onchange=()=>defaults()
+function openTest(ed=false){editing=ed;heading.textContent=ed?'編輯本次':'新增評量';kind.disabled=ed;kind.value=ed?t.k:0;day.value=ed?t.day:today();defaults(ed?t:null);test.showModal()}
+tf.onsubmit=e=>{e.preventDefault();let s=steps.value.split(/[,，\s]+/).map(Number);if(s.some(v=>!Number.isFinite(v)||!v||Math.abs(v)>100))return alert('按鍵請填非零數字，例如 1,2,-1');let x={k:+kind.value,b:+base.value,s,day:day.value,title:titleText.value};if(editing)Object.assign(t,x);else c.tests.push({...x,r:c.people.map(()=>[])});save();lessons(editing?lesson.selectedIndex:c.tests.length-1);test.close()}
+function saveW(){let w=types.map((_,i)=>$('w'+i).value),n=+topN.value;if(n<0||!Number.isInteger(n)||w.some(x=>+x<0||+x>100)||w.some(Boolean)&&Math.abs(w.reduce((a,b)=>a+Number(b),0)-100)>1e-7)return alert('請檢查占比合計與次數');c.w=w;c.n=n;save()}
+const last=(x,i)=>x.r[i].at(-1),score=(x,i)=>{let a=last(x,i);return !a||a.v===null?null:Math.max(0,Math.min(100,+(x.b+a.v).toFixed(5)))}
+function btn(parent,text,fn,cls=''){let b=document.createElement('button');b.textContent=text;b.onclick=fn;b.className=cls;parent.append(b)}
+function record(i,v,label){t.r[i].push({v,label,time:new Date().toLocaleString('zh-TW')});save();card(i)}
+function card(i){let el=cards.children[i],a=last(t,i),v=score(t,i),h=document.createElement('div');el.replaceChildren(h);h.className='row';h.textContent=c.people[i][0]+' '+(privacy.checked?'':c.people[i][1]);let b=document.createElement('b');b.textContent=v===null?(a?'缺考':'未評'):privacy.checked?'已評':v;h.append(b)
+let row=document.createElement('nav');el.append(row)
+if(t.k%2===0){for(let d of t.s){let label=(d>0?'+':'')+d;btn(row,label,()=>record(i,(a?.v??0)+d,label),d>0?'plus':'minus')}if(v===null)btn(el,'記 '+t.b+' 分',()=>record(i,0,'起始分'))}
+else{let input=document.createElement('input');input.type='number';input.placeholder='0–100';input.step='any';input.inputMode='decimal';input.setAttribute('aria-label',c.people[i][0]+' 分數');row.append(input);let enter=()=>{let n=+input.value;if(!input.value||n<0||n>100)return alert('請輸入 0 到 100');record(i,n-t.b,'輸入 '+n);cards.children[i+1]?.querySelector('input')?.focus()};btn(row,'記分',enter,'primary');input.onkeydown=e=>{if(e.key==='Enter')enter()}}
+btn(el,'缺考',()=>record(i,null,'缺考'));if(a)btn(el,'↶ 復原',()=>{t.r[i].pop();save();card(i)})}
+function render(){cards.replaceChildren();work.replaceChildren();if(!t){work.textContent='請先新增一堂課或考試。';return}if(t.k%2===0){work.textContent='起始 '+t.b+' 分 · ';btn(work,'未評者全記起始分',()=>{if(confirm('確認所有未評者均到課？已標記缺考者將保留。')){c.people.forEach((_,i)=>{if(!last(t,i))record(i,0,'起始分')})}})}else work.textContent='輸入分數後按記分或 Enter。';c.people.forEach((_,i)=>{cards.append(document.createElement('article'));card(i)})}
+privacy.onchange=render
+function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+function backup(){download(new Blob([JSON.stringify(db)],{type:'application/json'}),'台語備份-'+today()+'.json')}
+restore.onchange=async()=>{try{let data=JSON.parse(await restore.files[0].text());if(!Array.isArray(data)||!data.length)throw Error();for(let x of data){if(!Array.isArray(x.people)||x.w.length!==4||!Array.isArray(x.tests)||!x.people.every(Array.isArray)||!x.tests.every(y=>types[y.k]&&Array.isArray(y.s)&&y.r.length===x.people.length&&y.r.every(Array.isArray)))throw Error();x.name+=' (匯入)'}db.push(...data);save();init()}catch{alert('無法讀取備份')}restore.value=''}
+init()
+async function excel(){
+if(!window.ExcelJS)return alert('Excel 元件尚未載入，請連網重新整理後再試。')
+if(!c.tests.length)return alert('請先新增評量')
+let book=new ExcelJS.Workbook(),sheet=book.addWorksheet('成績總表'),log=book.addWorksheet('評分明細'),list=types.flatMap((_,k)=>c.tests.filter(x=>x.k===k))
+sheet.addRow([c.name,'取最高次數',c.n||null,'留白取全部','占比 %',...c.w.map(x=>x===''?null:+x)])
+sheet.addRow(['座號','姓名',...list.map(x=>x.day+'\n'+types[x.k]+' · '+x.title),...types.map(x=>x+'平均'),'學期成績'])
+log.addRow(['座號','姓名','日期','類別','評量','起始分','操作','記錄時間','目前得分'])
+let col=j=>sheet.getColumn(j).letter,m=list.length+3
+c.people.forEach((p,i)=>{
+let r=i+3,row=sheet.addRow([...p,...list.map(x=>score(x,i)??(last(x,i)?'缺考':null))]),start=3
+types.forEach((_,k)=>{let n=list.filter(x=>x.k===k).length;if(!n)return
+let range=col(start)+r+':'+col(start+n-1)+r,avg='IFERROR(AVERAGE('+range+'),"")'
+if(!k)avg='IF(OR($C$1="",$C$1=0),'+avg+',IF(OR($C$1<1,$C$1>COUNT('+range+')),"",('+Array.from({length:n},(_,j)=>'IF($C$1>='+ (j+1)+',LARGE('+range+','+(j+1)+'),0)').join('+')+')/$C$1))'
+row.getCell(m+k).value={formula:avg};start+=n})
+let terms=types.map((_,k)=>[col(m+k)+r,col(6+k)+'$1'])
+row.getCell(m+4).value={formula:'IF(OR(ROUND(SUM(F$1:I$1),6)<>100,'+terms.map(([a,w])=>'AND('+w+'>0,NOT(ISNUMBER('+a+')))').join(',')+'),"",SUMPRODUCT('+col(m)+r+':'+col(m+3)+r+',F$1:I$1)/100)'}
+for(let x of list)for(let a of x.r[i])log.addRow([...p,x.day,types[x.k],x.title,x.k%2?null:x.b,a.label,a.time,score(x,i)])
+})
+for(let s of [sheet,log]){let h=s===sheet?2:1;s.views=[{state:'frozen',xSplit:2,ySplit:h}];s.columns.forEach((a,j)=>{a.width=j<2?16:23});s.eachRow((row,i)=>{row.height=i===h?48:28;row.eachCell((cell,j)=>{cell.alignment={vertical:'middle',horizontal:'center',wrapText:true};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:i<=h?'FF14665B':i%2?'FFEAF5F1':'FFFFFFFF'}};if(i<=h)cell.font={bold:true,color:{argb:'FFFFFFFF'}};if(i>h&&s===sheet&&j>=m)cell.numFmt='0.00'})})}
+book.calcProperties.fullCalcOnLoad=true;download(new Blob([await book.xlsx.writeBuffer()]),c.name+'-台語成績.xlsx')}
+</script></html>
